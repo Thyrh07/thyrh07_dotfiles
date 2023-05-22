@@ -1,4 +1,14 @@
-#!/bin/sh
+#!/bin/bash
+#
+#zscroll -l 30 \
+#        --delay 0.09 \
+#        --match-command "playerctl --player=spotify status" \
+#        --match-text "Playing" "--scroll true" \
+#        --match-text "Paused" "--scroll false" \
+#        --update-check true '/home/corshine/.config/polybar/draculatheme/spotify_status.sh' &
+#
+#wait
+
 
 main() {
   if ! pgrep -x spotify >/dev/null; then
