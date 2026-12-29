@@ -1,3 +1,3 @@
-# ShowCase of 0xV4NZ7
+# ShowCase of Thyrh07
 
 - Personal dotfiles and config
