@@ -5,17 +5,7 @@ import json
 import shlex
 import argparse
 import subprocess
-import base64
-import threading
-import atexit
 from datetime import datetime
-
-_upload_threads = []
-
-def _wait_uploads():
-    for t in _upload_threads:
-        t.join()
-atexit.register(_wait_uploads)
 
 # ── Konfigurasi ───────────────────────────────────────────────────────────────
 screenshot_dir   = os.path.expanduser("~/Pictures/Screenshots")
@@ -34,9 +24,6 @@ color_fg         = "#FFFFFF"
 author_position  = ["NorthEast", 50, 12]
 author           = "RADIVAN"
 magick           = "/opt/homebrew/bin/magick"
-
-# ── Konfigurasi Imgbb ─────────────────────────────────────────────────────────
-imgbb_api_key    = "REMOVED"
 
 # ── Konfigurasi HD ────────────────────────────────────────────────────────────
 # Target skala akhir relatif ke 1x. Layar Retina sudah capture di 2x, jadi
@@ -163,23 +150,6 @@ def process_imagemagick(original_file, target_file, retina):
 """
     subprocess.run(cmd, shell=True)
 
-# ── Fungsi: upload ke Imgbb ───────────────────────────────────────────────────
-def upload_imgbb(file_path):
-    abs_path = os.path.join(screenshot_dir, file_path) if not os.path.isabs(file_path) else file_path
-    with open(abs_path, "rb") as f:
-        image_b64 = base64.b64encode(f.read()).decode()
-    from urllib.request import urlopen, Request
-    from urllib.parse import urlencode
-    data = urlencode({"key": imgbb_api_key, "image": image_b64}).encode()
-    try:
-        resp = urlopen(Request("https://api.imgbb.com/1/upload", data=data), timeout=60)
-        result = json.loads(resp.read().decode())
-        if result.get("success"):
-            return result["data"]["url"]
-    except Exception as e:
-        print(f"[!] Upload Imgbb gagal: {e}")
-    return None
-
 # ── Fungsi: proses satu screenshot (capture → imagemagick → clipboard) ───────
 def process_screenshot(monitor_index=None, label="", select=False, retina=2):
     os.chdir(screenshot_dir)
@@ -211,15 +181,6 @@ def process_screenshot(monitor_index=None, label="", select=False, retina=2):
     # Cleanup original
     os.remove(original_file)
     print(f"[✓] Done: {os.path.join(screenshot_dir, target_file)}")
-
-    # Upload ke Imgbb (background — tidak blocking clipboard)
-    def _bg_upload(path):
-        url = upload_imgbb(path)
-        if url:
-            print(f"[✓] Imgbb: {url}")
-    t = threading.Thread(target=_bg_upload, args=(target_file,))
-    t.start()
-    _upload_threads.append(t)
 
     return target_file
 

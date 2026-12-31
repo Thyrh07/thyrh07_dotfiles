@@ -4,17 +4,7 @@ import sys
 import argparse
 import subprocess
 import shutil
-import base64
-import threading
-import atexit
 from datetime import datetime
-
-_upload_threads = []
-
-def _wait_uploads():
-    for t in _upload_threads:
-        t.join()
-atexit.register(_wait_uploads)
 
 # ── Konfigurasi ───────────────────────────────────────────────────────────────
 screenshot_dir     = "/home/xv4nz7/Picts/Screenshots"
@@ -30,9 +20,6 @@ font_size        = "15"
 color_fg         = "#FFFFFF"
 author_position  = ["NorthEast", "+50+12"]
 author           = "RADIVAN"
-
-# ── Konfigurasi Imgbb ─────────────────────────────────────────────────────────
-imgbb_api_key    = "REMOVED"
 
 # ── Konfigurasi HD ────────────────────────────────────────────────────────────
 hd_scale         = "2"       # 2x upscale — ubah ke "1.5" atau "3" sesuai kebutuhan
@@ -344,24 +331,6 @@ convert miff:- \
     {target_file}
 """)
 
-# ── Fungsi: upload ke Imgbb ───────────────────────────────────────────────────
-def upload_imgbb(file_path):
-    abs_path = os.path.join(screenshot_dir, file_path) if not os.path.isabs(file_path) else file_path
-    with open(abs_path, "rb") as f:
-        image_b64 = base64.b64encode(f.read()).decode()
-    from urllib.request import urlopen, Request
-    from urllib.parse import urlencode
-    data = urlencode({"key": imgbb_api_key, "image": image_b64}).encode()
-    try:
-        resp = urlopen(Request("https://api.imgbb.com/1/upload", data=data), timeout=60)
-        import json
-        result = json.loads(resp.read().decode())
-        if result.get("success"):
-            return result["data"]["url"]
-    except Exception as e:
-        print(f"[!] Upload Imgbb gagal: {e}")
-    return None
-
 # ── Fungsi: proses satu screenshot (capture → imagemagick → clipboard) ───────
 def process_screenshot(monitor, label="", region=None):
     os.chdir(screenshot_dir)
@@ -433,15 +402,6 @@ def process_screenshot(monitor, label="", region=None):
     shutil.copy2(target_file, win_path)
     print(f"[✓] Done: {target_file}")
     print(f"[✓] Copy: {win_path}")
-
-    # Upload ke Imgbb (background — tidak blocking clipboard)
-    def _bg_upload(path):
-        url = upload_imgbb(path)
-        if url:
-            print(f"[✓] Imgbb: {url}")
-    t = threading.Thread(target=_bg_upload, args=(target_file,))
-    t.start()
-    _upload_threads.append(t)
 
     return target_file
 
