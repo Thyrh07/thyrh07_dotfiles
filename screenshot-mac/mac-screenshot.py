@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import os
 import sys
+import math
 import json
 import shlex
 import argparse
@@ -18,20 +19,18 @@ shadow_opacity   = 50
 shadow_sigma     = 10
 shadow_offset_y  = 10
 corner_radius    = 5
-font             = os.path.expanduser("~/Library/Fonts/JetBrainsMonoNerdFont-Medium.ttf")
-font_size        = 15
+font             = os.path.expanduser("~/Library/Fonts/JetBrainsMonoNerdFont-Bold.ttf")
+font_size        = 14
 color_fg         = "#FFFFFF"
-author_position  = ["NorthEast", 50, 12]
+color_accent     = "#50fa7b"  # titik di sebelah kiri nama
+author_position  = ["NorthEast", 50, 11]
 author           = "RADIVAN"
 magick           = "/opt/homebrew/bin/magick"
 
 # ── Konfigurasi HD ────────────────────────────────────────────────────────────
-# Target skala akhir relatif ke 1x. Layar Retina sudah capture di 2x, jadi
-# upscale tambahan = hd_scale / retina_scale (2 / 2 = tidak di-upscale lagi).
-hd_scale         = 2
-hd_filter        = "Lanczos" # Filter terbaik untuk upscale (tajam & smooth)
-hd_sharpen       = "0x0.8"   # Unsharp mask setelah upscale agar teks/garis crisp
-hd_min           = "1280x720" # Ukuran minimal hasil; area kecil di-upscale sampai sisi panjangnya mencapai HD
+hd_scale         = 2           # Skala minimal hasil relatif ke 1x (Retina sudah 2x)
+hd_max_side      = 4096        # Perbesar selama sisi terpanjang masih muat; WhatsApp mengecilkan gambar yang lebih besar
+hd_max_zoom      = 8           # Batas kelipatan untuk area sangat kecil
 
 # ── Argumen CLI ───────────────────────────────────────────────────────────────
 parser = argparse.ArgumentParser(
@@ -114,19 +113,29 @@ def copy_to_clipboard(file_path):
         check=True
     )
 
-# ── Fungsi: proses ImageMagick (border, shadow, watermark, HD upscale) ───────
+# ── Fungsi: proses ImageMagick (border, shadow, watermark) ───────
 def process_imagemagick(original_file, target_file, retina):
-    s   = lambda v: int(round(v * retina))  # skala ukuran efek ke pixel Retina
+    w, h = map(int, subprocess.check_output(
+        [magick, "identify", "-format", "%w %h", original_file]).split())
+    # n = kelipatan pembesaran. 70 = total margin border + shadow di 1x.
+    fit = min(hd_max_zoom, hd_max_side // (max(w, h) + 70 * retina))
+    n   = int(max(1, math.ceil(hd_scale / retina), fit))
+    s   = lambda v: int(round(v * retina * n))  # efek digambar di ukuran akhir
     r   = s(corner_radius)
     bg  = s(background_size)
     half_bg = bg // 2
-    upscale = hd_scale / retina
-    resize  = (f"-filter {hd_filter} -resize {upscale * 100:g}% -unsharp {hd_sharpen}"
-               if upscale > 1 else "")
+    # Perbesar halus lalu pertajam kuat, hasilnya dijepit ke min/max piksel tetangga asli:
+    # tepi font halus dan tajam, tanpa halo dan tanpa warna teks berubah.
+    size    = f"-resize {n * 100}%"
+    upscale = (rf"-alpha off -write mpr:src -filter Spline {size} -unsharp 0x{0.8 * n:g}+4+0 "
+               rf"\( mpr:src -morphology Dilate Square:1 -filter Triangle {size} \) -compose Darken -composite "
+               rf"\( mpr:src -morphology Erode Square:1 -filter Triangle {size} \) -compose Lighten -composite "
+               r"-compose Over") if n > 1 else ""
+    # DPI di akhir perintah membuat gambar terbuka seukuran aslinya di layar, bukan membesar.
     q = shlex.quote
 
     cmd = rf"""
-{magick} {q(original_file)} \
+{magick} {q(original_file)} {upscale} \
     -bordercolor {q(color_bg)} -border {s(border_size)} \
     \( +clone -alpha extract \
        -draw 'fill black polygon 0,0 0,{r} {r},0 fill white circle {r},{r} {r},0' \
@@ -138,14 +147,19 @@ def process_imagemagick(original_file, target_file, retina):
     \( +clone -background black -shadow {shadow_opacity}x{s(shadow_sigma)}+0+{s(shadow_offset_y)} \) \
     +swap -background none -layers merge +repage \
     -bordercolor {background_color} -border {bg} \
-    -gravity {author_position[0]} -pointsize {s(font_size)} -fill {q(color_fg)} \
-    -undercolor {q(color_bg)} -font {q(font)} \
-    -annotate +{s(author_position[1])}+{s(author_position[2])} {q(' -' + author + '-')} \
+    \( -background {q(color_bg)} -font {q(font)} -pointsize {s(font_size)} \
+       \( -fill {q(color_accent)} label:'● ' \) \
+       \( -fill {q(color_fg)} -kerning {s(2)} label:{q(author)} \) \
+       -gravity center +append +repage -bordercolor {q(color_bg)} -border {s(10)}x{s(1.5)} \
+       \( +clone -fill black -colorize 100 -fill white \
+          -draw 'roundrectangle 0,0 %[fx:w-1],%[fx:h-1] %[fx:h/2],%[fx:h/2]' \) \
+       -alpha off -compose CopyOpacity -composite \) \
+    -gravity {author_position[0]} -geometry +{s(author_position[1])}+{s(author_position[2])} \
+    -compose Over -composite \
     -gravity South -chop 0x{half_bg} \
     -gravity North -background {background_color} -splice 0x{half_bg} \
-    {resize} \
-    -filter {hd_filter} -resize {q(hd_min + '<')} \
     -profile {q(color_profile)} \
+    -units PixelsPerInch -density {72 * retina * n:g} \
     {q(target_file)}
 """
     subprocess.run(cmd, shell=True)
